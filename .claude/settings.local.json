@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm create:*)",
+      "Bash(pnpm add:*)",
+      "Bash(pnpm approve-builds:*)",
+      "Bash(pnpm config:*)",
+      "Bash(pnpm rebuild:*)",
+      "Bash(pnpm install:*)",
+      "Bash(pnpm dlx:*)",
+      "Bash(pnpm build:*)",
+      "Bash(kill %1)",
+      "Bash(pnpm dev:*)",
+      "Bash(kill -9 57191)",
+      "Bash(lsof -ti:3000)",
+      "Bash(xargs kill:*)",
+      "Bash(lsof -ti:3001)",
+      "Bash(claude plugin:*)",
+      "Bash(sudo tee:*)",
+      "Bash(openssl rand:*)",
+      "Bash(.env.local:*)",
+      "Bash(sed -i '' '8d' .env.local)",
+      "Read(//Users/lucaburatto/AI/Luca-ReachoutRocket/lubu-outreach/**)",
+      "WebFetch(domain:apify.com)",
+      "WebFetch(domain:api.apify.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:docs.apify.com)",
+      "Bash(node:*)"
+    ]
+  }
+}
