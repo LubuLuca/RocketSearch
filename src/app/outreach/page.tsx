@@ -50,36 +50,64 @@ const CATS: { value: ContactCategory; label: string; short: string; color: strin
 ];
 const CM = Object.fromEntries(CATS.map(c => [c.value, c]));
 
-interface Row { id: number; person_name: string; company: string | null; input_data: string; research_result: string | null; status: string; is_expanded: number; error_message: string | null; created_at: string; contact_id: number | null; research_model: string | null; research_cost: number; tokens_in: number; tokens_out: number; _research?: ResearchResult; _tps?: TalkingPoint[]; _customPoints?: { text: string; checked: boolean }[]; _log?: { elapsed: number; message: string }[]; _usage?: any; _drafts?: { linkedin_message: string; email_subject: string; email_body: string }; _draftUsage?: any; _generating?: boolean; _category?: string; _warmIntro?: boolean; _introducer?: string; _attachDeck?: boolean; _attachPager?: boolean; _additionalInstructions?: string; [k: string]: any; }
+const PROFESSIONAL_ROLES = [
+  'Investor - VC', 'Investor - Angel', 'Investor - PE', 'Investor - Family Office',
+  'Founder', 'CEO', 'CTO', 'COO', 'VP', 'Director', 'Manager',
+  'Physician', 'Physical Therapist', 'Researcher', 'Professor',
+  'Athletic Trainer', 'Coach', 'Consultant', 'Advisor', 'BD / Sales', 'Other',
+];
+const LUBU_RELATIONSHIPS = [
+  'Investor', 'Customer', 'Partner', 'Advisor', 'Research Collaborator',
+  'Distribution Partner', 'Referral', 'Mentor', 'Board Member', 'Other',
+];
+const FUNDRAISING_STATUSES = [
+  { value: 'Not Started', color: '#8E8E93' },
+  { value: 'In Conversation', color: '#F5A623' },
+  { value: 'Meeting Held', color: '#F5A623' },
+  { value: 'In Diligence', color: '#34C759' },
+  { value: 'Committed', color: '#34C759' },
+  { value: 'Pass', color: '#FF3B30' },
+];
+const SALES_STATUSES = [
+  { value: 'Lead', color: '#8E8E93' },
+  { value: 'Contacted', color: '#F5A623' },
+  { value: 'Demo Scheduled', color: '#F5A623' },
+  { value: 'In Trial', color: '#5AC8FA' },
+  { value: 'Negotiating', color: '#F5A623' },
+  { value: 'Signed', color: '#34C759' },
+  { value: 'Not Interested', color: '#FF3B30' },
+  { value: 'Churned', color: '#FF3B30' },
+];
+
+interface Row { id: number; person_name: string; company: string | null; input_data: string; research_result: string | null; status: string; is_expanded: number; error_message: string | null; created_at: string; contact_id: number | null; research_model: string | null; research_cost: number; tokens_in: number; tokens_out: number; _research?: ResearchResult; _tps?: TalkingPoint[]; _customPoints?: { text: string; checked: boolean }[]; _log?: { elapsed: number; message: string }[]; _usage?: any; _drafts?: { linkedin_message: string; email_subject: string; email_body: string }; _draftUsage?: any; _generating?: boolean; _category?: string; _warmIntro?: boolean; _introducer?: string; _attachDeck?: boolean; _attachPager?: boolean; _additionalInstructions?: string; _professionalRole?: string[]; _lubuRelationship?: string[]; _fundraisingStatus?: string | null; _salesStatus?: string | null; [k: string]: any; }
 
 // ─── Tiny components ─────────────────────────────────────
 function ActionBtn({ label, onClick, variant = 'secondary' }: { label: string; onClick: (e: React.MouseEvent) => void; variant?: 'primary' | 'secondary' | 'success' | 'ghost' }) {
   const styles = {
     primary: { background: '#007AFF', color: '#fff', border: 'none' },
     secondary: { background: '#fff', color: '#6E6E73', border: '1px solid #E5E5EA' },
-    success: { background: 'rgba(52,199,89,0.08)', color: '#34C759', border: '1px solid rgba(52,199,89,0.2)' },
+    success: { background: '#34C759', color: '#fff', border: '1px solid #34C759' },
     ghost: { background: 'none', color: '#86868B', border: 'none' },
   };
   const s = styles[variant];
-  return <button onClick={e => { e.stopPropagation(); onClick(e); }} className="h-[28px] px-3 rounded-md text-[11px] font-medium transition-all" style={s}>{label}</button>;
+  return <button onClick={e => { e.stopPropagation(); onClick(e); }} className="h-[32px] px-3 rounded-lg text-[12px] font-medium transition-all" style={s}>{label}</button>;
 }
 function MarkSentBtn({ contactId, researchId, channel, already, onSent }: { contactId: number | null; researchId: number; channel: "linkedin" | "email"; already?: boolean; onSent?: () => void }) {
   const [sent, setSent] = useState(!!already);
   if (!contactId) return null;
-  return <ActionBtn label={sent ? "Sent" : "Mark sent"} variant={sent ? 'success' : 'ghost'} onClick={async () => {
+  return <button onClick={async (e) => {
+    e.stopPropagation();
     if (sent) return;
     const now = new Date().toISOString();
-    // Update contacts table
     const d: any = { id: contactId, status: "reached_out" };
     if (channel === "linkedin") { d.linkedin_sent = true; d.linkedin_sent_at = now; } else { d.email_sent = true; d.email_sent_at = now; }
     fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
-    // Persist to research_history
     const rhField = channel === "linkedin" ? "li_sent" : "em_sent";
     fetch("/api/research-history", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: researchId, [rhField]: 1 }) });
     console.log(`[Sent] ${channel === "linkedin" ? "LinkedIn" : "Email"} marked sent, persisted to DB`);
     setSent(true); onSent?.();
     toast.success(`${channel === "linkedin" ? "LinkedIn" : "Email"} marked sent`);
-  }} />;
+  }} className="h-[32px] px-3 rounded-lg text-[12px] font-medium transition-all flex items-center gap-1" style={sent ? { background: '#34C759', color: '#fff', border: '1px solid #34C759' } : { background: '#fff', color: '#34C759', border: '1px solid rgba(52,199,89,0.3)' }}>{sent && <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>}{sent ? 'Sent' : 'Mark sent'}</button>;
 }
 function RegenBtn({ onClick }: { onClick: () => void }) {
   return <button onClick={(e) => { e.stopPropagation(); onClick(); }} className="w-6 h-6 flex items-center justify-center rounded-full absolute top-2 right-2 hover:bg-[#F0F0F0] transition-colors" style={{ background: '#F5F5F7', color: '#AEAEB2' }} title="Regenerate"><svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg></button>;
@@ -96,16 +124,58 @@ function AddCustomPointInput({ onAdd }: { onAdd: (text: string) => void }) {
 function RevisionInput({ onRevise }: { onRevise: (text: string) => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  return <div className="flex items-center gap-2" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #F0F0F0' }}>
-    <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim() && !busy) { setBusy(true); onRevise(text); setText(''); setTimeout(() => setBusy(false), 3000); } }} placeholder="Update messages: e.g. write in Italian, make it shorter, mention UCLA..." className="flex-1 h-8 rounded-lg px-3 text-[12px] bg-[#F5F5F7] border border-transparent focus:border-[#007AFF] outline-none text-[#1D1D1F] placeholder-[#AEAEB2]" disabled={busy} />
-    <button onClick={() => { if (text.trim() && !busy) { setBusy(true); onRevise(text); setText(''); setTimeout(() => setBusy(false), 3000); } }} disabled={!text.trim() || busy} className="h-8 px-4 rounded-lg text-[12px] font-medium shrink-0 disabled:opacity-40" style={{ background: '#007AFF', color: '#fff' }}>{busy ? 'Updating...' : 'Update messages'}</button>
+  return <div className="flex items-center gap-2" style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #F0F0F0' }}>
+    <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim() && !busy) { setBusy(true); onRevise(text); setText(''); setTimeout(() => setBusy(false), 3000); } }} placeholder="Update messages: e.g. write in Italian, make it shorter, mention UCLA..." className="flex-1 h-[40px] rounded-[10px] px-4 text-[13px] bg-[#F5F5F7] border border-transparent focus:border-[#007AFF] outline-none text-[#1D1D1F] placeholder-[#AEAEB2]" disabled={busy} />
+    <button onClick={() => { if (text.trim() && !busy) { setBusy(true); onRevise(text); setText(''); setTimeout(() => setBusy(false), 3000); } }} disabled={!text.trim() || busy} className="h-[40px] px-5 rounded-[10px] text-[13px] font-semibold shrink-0 disabled:opacity-40" style={{ background: '#FF6B6B', color: '#fff' }}>{busy ? 'Updating...' : 'Update messages'}</button>
+  </div>;
+}
+function MessageSpinner() {
+  return <div className="flex flex-col items-center justify-center py-6" style={{ minHeight: 100 }}>
+    <div style={{ width: 16, height: 16, border: '2px solid #E5E5E5', borderTopColor: '#3B82F6', borderRadius: '50%', animation: 'msg-spin 0.8s linear infinite' }} />
+    <span className="text-[12px] mt-2" style={{ color: '#86868B' }}>Generating...</span>
+    <style>{`@keyframes msg-spin { to { transform: rotate(360deg); } }`}</style>
+  </div>;
+}
+function SubjectSkeleton() {
+  return <div style={{ background: '#F2F2F4', borderRadius: 6, padding: '8px 14px', marginBottom: 8, height: 36 }}>
+    <div style={{ width: '60%', height: 14, borderRadius: 4, background: 'linear-gradient(90deg, #E5E5EA 25%, #F0F0F0 50%, #E5E5EA 75%)', backgroundSize: '200% 100%', animation: 'shimmer 1.5s ease-in-out infinite' }} />
+    <style>{`@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }`}</style>
   </div>;
 }
 function SrcDots({ sd, r }: { sd: any; r: any }) {
-  return <div className="flex gap-[3px]">{[{ k: 'HS', s: sd?.hubspot?.searched, f: sd?.hubspot?.found, c: '#AF52DE' }, { k: 'GM', s: sd?.gmail?.searched, f: sd?.gmail?.found, c: '#FF3B30' }, { k: 'LI', s: sd?.linkedin?.searched, f: sd?.linkedin?.found, c: '#0A66C2' }, { k: 'G', s: sd?.web?.searched ?? true, f: sd?.web?.found ?? true, c: '#34C759' }].map(x => <span key={x.k} title={`${x.k}: ${!r ? '...' : x.s === false ? 'skip' : x.f ? '✓' : '✗'}`} className="w-[7px] h-[7px] rounded-full" style={{ background: !r ? '#D1D1D6' : x.s === false ? '#E5E5EA' : x.f ? x.c : '#D1D1D6' }} />)}</div>;
+  const liGoogleFallback = sd?.linkedin?.provider === 'google_fallback';
+  return <div className="flex gap-[3px]">{[{ k: 'HS', s: sd?.hubspot?.searched, f: sd?.hubspot?.found, c: '#AF52DE' }, { k: 'GM', s: sd?.gmail?.searched, f: sd?.gmail?.found, c: '#FF3B30' }, { k: 'LI', s: sd?.linkedin?.searched, f: sd?.linkedin?.found, c: liGoogleFallback ? '#F5A623' : '#0A66C2' }, { k: 'G', s: sd?.web?.searched ?? true, f: sd?.web?.found ?? true, c: '#34C759' }].map(x => <span key={x.k} title={`${x.k}: ${!r ? '...' : x.s === false ? 'skip' : x.f ? (x.k === 'LI' && liGoogleFallback ? '~ (Google fallback)' : '✓') : '✗'}`} className="w-[7px] h-[7px] rounded-full" style={{ background: !r ? '#D1D1D6' : x.s === false ? '#E5E5EA' : x.f ? x.c : '#D1D1D6' }} />)}</div>;
 }
 function SrcBadges({ sd }: { sd: any }) {
-  return <div className="flex gap-1.5">{[{ k: 'HS', s: sd?.hubspot?.searched, f: sd?.hubspot?.found, c: '#AF52DE' }, { k: 'GM', s: sd?.gmail?.searched, f: sd?.gmail?.found, c: '#FF3B30' }, { k: 'LI', s: sd?.linkedin?.searched, f: sd?.linkedin?.found, c: '#0A66C2' }, { k: 'Web', s: sd?.web?.searched ?? true, f: sd?.web?.found ?? true, c: '#34C759' }].map(x => <span key={x.k} className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: x.s === false ? '#F0F0F0' : x.f ? x.c + '18' : '#F0F0F0', color: x.s === false ? '#D1D1D6' : x.f ? x.c : '#AEAEB2' }}>{x.k} {x.s === false ? '—' : x.f ? '✓' : '✗'}</span>)}</div>;
+  const liGoogleFallback = sd?.linkedin?.provider === 'google_fallback';
+  return <div className="flex gap-1.5">{[{ k: 'HS', s: sd?.hubspot?.searched, f: sd?.hubspot?.found, c: '#AF52DE' }, { k: 'GM', s: sd?.gmail?.searched, f: sd?.gmail?.found, c: '#FF3B30' }, { k: 'LI', s: sd?.linkedin?.searched, f: sd?.linkedin?.found, c: liGoogleFallback ? '#F5A623' : '#0A66C2' }, { k: 'Web', s: sd?.web?.searched ?? true, f: sd?.web?.found ?? true, c: '#34C759' }].map(x => <span key={x.k} title={x.k === 'LI' && liGoogleFallback ? 'Profile recovered from Google (LinkedIn scraping failed)' : undefined} className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: x.s === false ? '#F0F0F0' : x.f ? x.c + '18' : '#F0F0F0', color: x.s === false ? '#D1D1D6' : x.f ? x.c : '#AEAEB2' }}>{x.k} {x.s === false ? '—' : x.f ? (x.k === 'LI' && liGoogleFallback ? '~' : '✓') : '✗'}</span>)}</div>;
+}
+function MultiChips({ values, options, onChange }: { values: string[]; options: string[]; onChange: (v: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const available = options.filter(o => !values.includes(o));
+  return (
+    <div className="flex items-center flex-wrap gap-1 relative">
+      {values.map(v => (
+        <span key={v} className="inline-flex items-center gap-1 rounded-full px-2" style={{ height: 24, fontSize: 11, background: '#F0F4FF', color: '#3B5998', border: '1px solid #D6E2FF' }}>
+          {v}
+          <button onClick={() => onChange(values.filter(x => x !== v))} className="hover:text-[#FF3B30] ml-0.5" style={{ fontSize: 13, lineHeight: 1 }}>&times;</button>
+        </span>
+      ))}
+      {available.length > 0 && (
+        <div className="relative">
+          <button onClick={() => setOpen(!open)} className="w-5 h-5 flex items-center justify-center rounded-full text-[13px] font-bold" style={{ background: '#F0F4FF', color: '#3B5998', border: '1px solid #D6E2FF' }}>+</button>
+          {open && (
+            <div className="absolute top-7 left-0 z-50 rounded-lg shadow-lg overflow-auto" style={{ width: 200, maxHeight: 200, background: '#fff', border: '1px solid #E5E5EA' }}>
+              {available.map(o => (
+                <button key={o} onClick={() => { onChange([...values, o]); setOpen(false); }} className="w-full text-left px-3 text-[13px] hover:bg-[#F0F4FF] transition-colors" style={{ height: 32, color: '#1D1D1F' }}>{o}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {open && <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />}
+    </div>
+  );
 }
 function LogBlock({ log }: { log: { elapsed: number; message: string }[] }) {
   const [c, setC] = useState(false);
@@ -128,7 +198,7 @@ export default function OutreachPage() {
   useEffect(() => { setMounted(true); try { const si = sessionStorage.getItem('lubu_int'); const se = sessionStorage.getItem('lubu_ext'); if (si !== null) setIntOn(si === 'true'); if (se !== null) setExtOn(se === 'true'); } catch {} }, []);
   useEffect(() => { if (mounted) { try { sessionStorage.setItem('lubu_int', String(intOn)); sessionStorage.setItem('lubu_ext', String(extOn)); } catch {} } }, [intOn, extOn, mounted]);
 
-  const [rows, setRows] = useState<Row[]>([]); const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [rows, setRows] = useState<Row[]>([]); const [expandedId, setExpandedId] = useState<number | null>(null); const [liTab, setLiTab] = useState<Record<number, 'draft' | 'stats'>>({});
   const [settings, setSettings] = useState<Settings | null>(null); const [filter, setFilter] = useState<'today' | 'week' | 'all'>('today');
   const [stats, setStats] = useState({ today: 0, queued: 0, generating: 0, ready: 0 });
 
@@ -186,6 +256,10 @@ export default function OutreachPage() {
       if (ex?._warmIntro !== undefined) { r._warmIntro = ex._warmIntro; r._introducer = ex._introducer; }
       if (ex?._attachDeck !== undefined) { r._attachDeck = ex._attachDeck; }
       if (ex?._attachPager !== undefined) { r._attachPager = ex._attachPager; }
+      if (ex?._professionalRole) { r._professionalRole = ex._professionalRole; }
+      if (ex?._lubuRelationship) { r._lubuRelationship = ex._lubuRelationship; }
+      if (ex?._fundraisingStatus !== undefined) { r._fundraisingStatus = ex._fundraisingStatus; }
+      if (ex?._salesStatus !== undefined) { r._salesStatus = ex._salesStatus; }
 
       return r; })); } catch {} }, [filter]);
   useEffect(() => { refresh(); }, [refresh]); useEffect(() => { const i = setInterval(refresh, 4000); return () => clearInterval(i); }, [refresh]);
@@ -282,6 +356,21 @@ export default function OutreachPage() {
     }));
   };
 
+  // CRM property update helper
+  const crmFieldMap: Record<string, string> = { professionalRole: 'professional_role', lubuRelationship: 'lubu_relationship', fundraisingStatus: 'fundraising_status', salesStatus: 'sales_status' };
+  const setCrmProp = (id: number, field: string, value: any) => {
+    setRows(p => p.map(r => {
+      if (r.id !== id) return r;
+      const updated = { ...r, [`_${field}`]: value };
+      if (r.contact_id) {
+        const dbField = crmFieldMap[field] || field;
+        const dbValue = Array.isArray(value) ? JSON.stringify(value) : value;
+        fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.contact_id, [dbField]: dbValue }) });
+      }
+      return updated;
+    }));
+  };
+
   // Shared draft call helper
   const callDraftAPI = async (id: number, extraParams?: Record<string, any>) => {
     const row = rows.find(r => r.id === id);
@@ -331,8 +420,20 @@ export default function OutreachPage() {
     if (row.contact_id) {
       fetch(`/api/contacts?search=`).then(r => r.json()).then((contacts: any[]) => {
         const contact = contacts.find((c: any) => c.id === row.contact_id);
-        if (contact && (contact.linkedin_message || contact.email_body)) {
-          setRows(p => p.map(r => r.id === expandedId ? { ...r, _drafts: { linkedin_message: contact.linkedin_message || '', email_subject: contact.email_subject || '', email_body: contact.email_body || '' } } : r));
+        if (contact) {
+          setRows(p => p.map(r => {
+            if (r.id !== expandedId) return r;
+            const updates: any = {};
+            if (contact.linkedin_message || contact.email_body) {
+              updates._drafts = { linkedin_message: contact.linkedin_message || '', email_subject: contact.email_subject || '', email_body: contact.email_body || '' };
+            }
+            // Load CRM props if not already set locally
+            if (!r._professionalRole && contact.professional_role) { try { updates._professionalRole = JSON.parse(contact.professional_role); } catch { updates._professionalRole = []; } }
+            if (!r._lubuRelationship && contact.lubu_relationship) { try { updates._lubuRelationship = JSON.parse(contact.lubu_relationship); } catch { updates._lubuRelationship = []; } }
+            if (r._fundraisingStatus === undefined && contact.fundraising_status) { updates._fundraisingStatus = contact.fundraising_status; }
+            if (r._salesStatus === undefined && contact.sales_status) { updates._salesStatus = contact.sales_status; }
+            return Object.keys(updates).length > 0 ? { ...r, ...updates } : r;
+          }));
         }
       }).catch(() => {});
     }
@@ -352,7 +453,7 @@ export default function OutreachPage() {
   const GRID = '36px 70px 80px 90px 160px 130px 1fr 36px 36px 80px 32px';
 
   return (
-    <div className="px-6" style={{ maxWidth: 1280, margin: '0 auto' }}>
+    <div className="px-6" style={{ maxWidth: 1400, margin: '0 auto' }}>
       {/* ═ INPUT BAR ═ */}
       <div className="sticky top-[52px] z-40 -mx-6 px-6 py-3 flex flex-wrap items-center gap-2" style={{ background: 'rgba(250,250,252,0.92)', backdropFilter: 'blur(12px)', borderBottom: '1px solid #E5E5EA' }}>
         <input value={name} onChange={e => setName(e.target.value)} onKeyDown={onKey} placeholder="Full Name" className={`${ipt} flex-[2] min-w-[130px] ${validError && !name && !email && !li ? 'border-[#FF3B30]' : ''}`} />
@@ -390,7 +491,7 @@ export default function OutreachPage() {
                 </div>
                 <div className="px-2 text-[12px] tabular-nums" style={{ color: '#86868B', fontFamily: 'ui-monospace, monospace' }}>{relTime(row.created_at)}</div>
                 <div className="px-2 text-[12px] tabular-nums" style={{ color: '#AEAEB2', fontFamily: 'ui-monospace, monospace' }}>—</div>
-                <div className="px-2"><span className="text-[10px] font-bold px-1.5 py-[2px] rounded-sm uppercase" style={{ background: (co?.color || '#8E8E93') + '14', color: co?.color || '#8E8E93' }}>{co?.short || cat}</span></div>
+                <div className="px-2">{(() => { const lr = row._lubuRelationship; const typeLabel = lr && lr.length > 0 ? lr[0] : (co?.short || cat); const typeColor = lr && lr.length > 0 ? '#3B5998' : (co?.color || '#8E8E93'); return <span className="text-[10px] font-bold px-1.5 py-[2px] rounded-sm uppercase" style={{ background: typeColor + '14', color: typeColor }}>{typeLabel}</span>; })()}</div>
                 <div className="px-2 text-[14px] font-semibold truncate" style={{ color: '#1D1D1F' }}>{row.person_name || '...'}</div>
                 <div className="px-2 text-[13px] truncate" style={{ color: '#6E6E73' }}>{r?.company || row.company || '—'}</div>
                 <div className="px-2 text-[13px] truncate" style={{ color: '#86868B' }}>{r?.current_role || '—'}</div>
@@ -413,145 +514,246 @@ export default function OutreachPage() {
                     const hasNewFields = !!(r as any).about;
                     const summaryBody = hasNewFields ? (r as any).about : splitSummary(r.executive_summary).body;
                     const summaryAngle = hasNewFields ? ((r as any).why_relevant || null) : splitSummary(r.executive_summary).angle;
+                    const activeTab = liTab[row.id] || 'draft';
                     return (
                     <div>
-                      {/* ── HEADER ── */}
-                      <div className="flex items-start justify-between" style={{ marginBottom: 2 }}>
+                      {/* ── COMPACT HEADER ── */}
+                      <div style={{ marginBottom: 16 }}>
                         <div className="flex items-baseline gap-2 flex-wrap">
                           <span className="text-[20px] font-bold" style={{ color: '#1D1D1F', letterSpacing: '-0.01em' }}>{r.person_name}</span>
                           {r.linkedin_url && <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-[12px] hover:underline" style={{ color: '#007AFF' }} onClick={e => e.stopPropagation()}>LinkedIn</a>}
                           {r.email_found && <span className="text-[12px]" style={{ color: '#007AFF' }}>{r.email_found}</span>}
                         </div>
-                        {/* Category dropdown — right-aligned in header */}
-                        {(row.status === 'completed' || row.status === 'saved_for_later') && (
-                          <Select value={cat} onValueChange={v => v && setConf(row.id, 'category', v)}><SelectTrigger className="h-7 rounded-lg px-2 text-[12px] font-medium border-0 bg-[#F5F5F7] shrink-0" style={{ width: 130 }}><SelectValue /></SelectTrigger><SelectContent>{CATS.map(c => <SelectItem key={c.value} value={c.value}><span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full" style={{ background: c.color }} />{c.short}</span></SelectItem>)}</SelectContent></Select>
-                        )}
-                      </div>
-                      {(r.current_role || r.company) && <div className="text-[14px] font-medium" style={{ color: '#3D3D3F' }}>{r.current_role}{r.current_role && r.company ? ' — ' : ''}{r.company}</div>}
-                      {r.location && <div className="text-[13px]" style={{ color: '#86868B' }}>{r.location}</div>}
-
-                      <div className="h-px" style={{ background: '#F0F0F0', marginTop: 10, marginBottom: 14 }} />
-
-                      {/* ── RESEARCH SECTIONS ── */}
-                      <div>
-                        {/* ABOUT box */}
-                        <div className="rounded-lg" style={{ background: '#F8F9FB', border: '1px solid #EDEDF0', borderLeft: '3px solid #C7C7CC', padding: '12px 16px', marginBottom: 12 }}>
-                          <div className="text-[10px] font-bold uppercase tracking-[0.06em]" style={{ color: '#86868B', marginBottom: 6 }}>About</div>
-                          <p className="text-[14px] leading-[1.65]" style={{ color: '#1D1D1F' }} dangerouslySetInnerHTML={{ __html: md(summaryBody) }} />
-                        </div>
-
-                        {/* WHY RELEVANT box */}
-                        {summaryAngle && (
-                          <div className="rounded-lg" style={{ background: '#F0F4FF', border: '1px solid #D6E2FF', borderLeft: '3px solid #007AFF', padding: '12px 16px', marginBottom: 12 }}>
-                            <div className="text-[10px] font-bold uppercase tracking-[0.06em]" style={{ color: '#5B7DB1', marginBottom: 6 }}>Why relevant for LUBU</div>
-                            <p className="text-[14px] leading-[1.65]" style={{ color: '#1D1D1F' }} dangerouslySetInnerHTML={{ __html: md(summaryAngle) }} />
-                          </div>
-                        )}
-
-                        {row._quality === 'partial' && <div className="px-3 py-2 rounded-lg text-[11px]" style={{ background: '#FFF8E1', color: '#F57F17', marginBottom: 10 }}>Limited results. Add more details.</div>}
-                        {row._quality === 'empty' && <div className="px-3 py-2 rounded-lg text-[11px]" style={{ background: '#FFEBEE', color: '#C62828', marginBottom: 10 }}>Not enough info found.</div>}
-
-                        {/* Talking points (editable) */}
-                        {tps.length > 0 && (row.status === 'completed' || row.status === 'saved_for_later') && <div style={{ marginBottom: 2 }}>{tps.map((tp, i) => (
-                          <label key={i} className="flex items-start gap-2 cursor-pointer" style={{ marginBottom: 4 }}>
-                            <input type="checkbox" checked={tp.checked} onChange={() => toggleTP(row.id, i)} className="mt-[3px] w-[14px] h-[14px] rounded-sm accent-[#007AFF] shrink-0" />
-                            <span className="text-[13px]" style={{ color: tp.checked ? '#1D1D1F' : '#AEAEB2', textDecoration: tp.checked ? 'none' : 'line-through' }}><span className="font-semibold">{tp.title}</span> — {tp.text} <span className="text-[9px]" style={{ color: '#AEAEB2' }}>({tp.source})</span></span>
-                          </label>))}</div>}
-
-                        {/* Custom points */}
-                        {(row.status === 'completed' || row.status === 'saved_for_later') && <>
-                          {(row._customPoints || []).map((cp, i) => (
-                            <label key={`cp-${i}`} className="flex items-start gap-2 cursor-pointer" style={{ marginBottom: 4 }}>
-                              <input type="checkbox" checked={cp.checked} onChange={() => toggleCustomPoint(row.id, i)} className="mt-[3px] w-[14px] h-[14px] rounded-sm accent-[#007AFF] shrink-0" />
-                              <span className="text-[13px] flex-1" style={{ color: cp.checked ? '#1D1D1F' : '#AEAEB2', textDecoration: cp.checked ? 'none' : 'line-through' }}><span className="font-semibold">Custom</span> — {cp.text} <span className="text-[9px]" style={{ color: '#AEAEB2' }}>(user)</span></span>
-                              <button onClick={(e) => { e.preventDefault(); removeCustomPoint(row.id, i); }} className="text-[10px] shrink-0 hover:underline" style={{ color: '#AEAEB2' }}>×</button>
-                            </label>
-                          ))}
-                          <AddCustomPointInput onAdd={(text) => addCustomPoint(row.id, text)} />
-                        </>}
-
-                        {/* Read-only talking points (saved/processed) */}
-                        {tps.length > 0 && (row.status === 'saved' || row.status === 'processed') && <div style={{ marginBottom: 14 }}>{tps.map((tp, i) => (
-                          <div key={i} className="text-[13px]" style={{ marginBottom: 3 }}><span className="font-semibold">{tp.title}</span> — {tp.text}</div>))}</div>}
-
-                        {/* ── Message config & CTA ── */}
-                        {(row.status === 'completed' || row.status === 'saved_for_later') && <>
-                          <div className="h-px" style={{ background: '#F0F0F0', marginTop: 8, marginBottom: 12 }} />
-
-                          {/* Row 1: Warm + Deck + 1-Pager */}
-                          <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 8 }}>
-                            <div className="flex items-center gap-1.5"><Switch checked={row._warmIntro || false} onCheckedChange={v => setConf(row.id, 'warmIntro', v)} className="scale-[0.55]" /><span className="text-[12px]" style={{ color: '#86868B' }}>Warm</span>{row._warmIntro && <input value={row._introducer || ''} onChange={e => setConf(row.id, 'introducer', e.target.value)} placeholder="by..." className="h-7 rounded px-2 text-[12px] bg-[#F5F5F7] border-0 outline-none" style={{ width: 100 }} />}</div>
-                            {[{ k: 'Deck', f: 'attachDeck', u: settings?.deck_url }, { k: '1-Pager', f: 'attachPager', u: settings?.one_pager_url }].map(d => <button key={d.k} onClick={() => d.u && setConf(row.id, d.f, !row[`_${d.f}`])} className="h-7 px-2.5 rounded-md text-[12px] font-medium" style={{ background: row[`_${d.f}`] ? '#007AFF12' : '#F0F0F0', color: row[`_${d.f}`] ? '#007AFF' : '#AEAEB2', opacity: d.u ? 1 : 0.35 }}>{d.k}</button>)}
-                          </div>
-
-                          {/* Row 2: Additional guidance */}
-                          <div style={{ marginBottom: 12 }}>
-                            <span className="text-[10px] font-medium" style={{ color: '#AEAEB2' }}>Additional guidance</span>
-                            <textarea value={row._additionalInstructions || ''} onChange={e => setConf(row.id, 'additionalInstructions', e.target.value)} placeholder="e.g. write in Italian, keep it short, mention UCLA research..." rows={1} className="w-full mt-1 rounded-lg px-3 py-1.5 text-[12px] outline-none resize-none bg-[#F5F5F7] border border-transparent focus:border-[#007AFF] text-[#1D1D1F]" style={{ minHeight: 28 }} />
-                          </div>
-
-                          {/* CTA buttons — coherent group */}
-                          <div className="flex items-center gap-2">
-                            {row._quality !== 'empty' && <button onClick={() => processRow(row.id)} className="h-[36px] px-6 rounded-lg text-[13px] font-semibold text-white" style={{ background: '#007AFF' }}>Process & Generate</button>}
-                            {row._quality !== 'empty' && <button onClick={() => saveForLater(row.id)} className="h-[36px] px-4 rounded-lg text-[13px] font-medium" style={{ border: '1px solid #E5E5EA', color: '#6E6E73' }}>Later</button>}
-                            <button onClick={() => dismiss(row.id)} className="h-[36px] px-3 text-[13px] font-medium" style={{ color: '#AEAEB2', background: 'none', border: 'none' }}>Dismiss</button>
-                          </div>
-                        </>}
+                        {(r.current_role || r.company) && <div className="text-[13px]" style={{ color: '#6E6E73', marginTop: 2 }}>{r.current_role}{r.current_role && r.company ? ' — ' : ''}{r.company}</div>}
+                        {r.location && <div className="text-[12px]" style={{ color: '#86868B' }}>{r.location}</div>}
                       </div>
 
-                      {/* ── MESSAGE COLUMNS ── */}
-                      {(row._drafts || row._generating) && <>
-                        <div className="h-px" style={{ background: '#F0F0F0', margin: '14px 0' }} />
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                      {/* ── CRM PROPERTIES ── */}
+                      {row.contact_id && (
+                        <div className="grid grid-cols-2 lg:grid-cols-4" style={{ gap: '10px 12px', marginBottom: 16, padding: '12px 16px', background: '#F8F9FB', borderRadius: 10, border: '1px solid #EDEDF0' }}>
                           <div>
-                            <div className="flex items-center justify-between" style={{ marginBottom: 6 }}><span className="text-[11px] font-bold uppercase tracking-[0.05em]" style={{ color: '#86868B' }}>LinkedIn</span>{row._drafts && <span className="text-[11px] tabular-nums" style={{ fontFamily: '"SF Mono", ui-monospace, monospace', color: row._drafts.linkedin_message.length > 300 ? '#FF3B30' : '#34C759' }}>{row._drafts.linkedin_message.length}/300</span>}</div>
-                            {row._generating && !row._drafts && <div style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14 }}><Skeleton className="h-4 w-full rounded skeleton-shimmer mb-2" /><Skeleton className="h-4 w-3/4 rounded skeleton-shimmer" /></div>}
-                            {row._drafts && (<div><div className="relative whitespace-pre-wrap" style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14, fontSize: 13, lineHeight: 1.55, color: '#1D1D1F', maxHeight: 280, overflowY: 'auto' }}>{row._drafts.linkedin_message}<RegenBtn onClick={() => regenerateDrafts(row.id)} /></div><div className="flex items-center gap-1.5 flex-wrap" style={{ marginTop: 8 }}>
-                              <ActionBtn label="Copy" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(row._drafts!.linkedin_message); toast.success("Copied"); }} />
-                              {r.linkedin_url && <ActionBtn label="Copy + Open LinkedIn" variant="primary" onClick={async () => { await navigator.clipboard.writeText(row._drafts!.linkedin_message); window.open(r.linkedin_url!, '_blank'); toast.success("Copied & opened"); setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _liSent: true } : rr)); fetch("/api/research-history", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, li_sent: 1 }) }); if (row.contact_id) fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.contact_id, linkedin_sent: true, linkedin_sent_at: new Date().toISOString(), status: 'reached_out' }) }); console.log('[Sent] LinkedIn marked sent'); }} />}
-                              <MarkSentBtn contactId={row.contact_id} researchId={row.id} channel="linkedin" already={row._liSent} onSent={() => setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _liSent: true } : rr))} />
-                            </div></div>)}
+                            <div className="text-[12px] font-medium" style={{ color: '#86868B', marginBottom: 4 }}>Professional Role</div>
+                            <MultiChips values={row._professionalRole || []} options={PROFESSIONAL_ROLES} onChange={v => setCrmProp(row.id, 'professionalRole', v)} />
                           </div>
                           <div>
-                            <div className="text-[11px] font-bold uppercase tracking-[0.05em]" style={{ color: '#86868B', marginBottom: 6 }}>Email</div>
-                            {row._generating && !row._drafts && <div style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14 }}><Skeleton className="h-4 w-full rounded skeleton-shimmer mb-2" /><Skeleton className="h-4 w-full rounded skeleton-shimmer mb-2" /><Skeleton className="h-4 w-2/3 rounded skeleton-shimmer" /></div>}
-                            {row._drafts && (<div><div className="text-[13px] font-semibold" style={{ background: '#F2F2F4', borderRadius: 6, padding: '8px 14px', marginBottom: 8 }}>{row._drafts.email_subject}</div><div className="relative whitespace-pre-wrap" style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14, fontSize: 13, lineHeight: 1.55, color: '#1D1D1F', maxHeight: 280, overflowY: 'auto' }}>{row._drafts.email_body}<RegenBtn onClick={() => regenerateDrafts(row.id)} /></div><div className="flex items-center gap-1.5 flex-wrap" style={{ marginTop: 8 }}>
-                              <ActionBtn label="Copy" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(`Subject: ${row._drafts!.email_subject}\n\n${row._drafts!.email_body}`); toast.success("Copied"); }} />
-                              <ActionBtn label={r.email_found ? "Create Gmail Draft" : "No email found"} variant={r.email_found ? "primary" : "ghost"} onClick={async () => {
-                                if (!r.email_found) { toast.error("No recipient email found"); return; }
-                                try {
-                                  const resp = await fetch("/api/gmail-draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: r.email_found, subject: row._drafts!.email_subject, body: row._drafts!.email_body }) });
-                                  if (resp.ok) {
-                                    toast.success("Gmail draft created", { action: { label: "Open Gmail", onClick: () => window.open('https://mail.google.com/#drafts', '_blank') } });
-                                    setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _emSent: true } : rr));
-                                    fetch("/api/research-history", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, em_sent: 1 }) });
-                                    if (row.contact_id) fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.contact_id, email_sent: true, email_sent_at: new Date().toISOString(), status: 'reached_out' }) });
-                                    console.log('[Sent] Email marked sent');
-                                  } else {
-                                    const err = await resp.json().catch(() => ({}));
-                                    toast.error(err.error || "Failed to create draft");
-                                  }
-                                } catch { toast.error("Gmail draft failed"); }
-                              }} />
-                              <MarkSentBtn contactId={row.contact_id} researchId={row.id} channel="email" already={row._emSent} onSent={() => setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _emSent: true } : rr))} />
-                            </div></div>)}
+                            <div className="text-[12px] font-medium" style={{ color: '#86868B', marginBottom: 4 }}>LUBU Relationship</div>
+                            <MultiChips values={row._lubuRelationship || []} options={LUBU_RELATIONSHIPS} onChange={v => setCrmProp(row.id, 'lubuRelationship', v)} />
+                          </div>
+                          <div>
+                            <div className="text-[12px] font-medium" style={{ color: '#86868B', marginBottom: 4 }}>Fundraising</div>
+                            <select value={row._fundraisingStatus || ''} onChange={e => setCrmProp(row.id, 'fundraisingStatus', e.target.value || null)} className="w-full h-[36px] rounded-lg px-2 text-[13px] outline-none bg-white border border-[#E5E5EA] text-[#1D1D1F]" onClick={e => e.stopPropagation()}>
+                              <option value="">—</option>
+                              {FUNDRAISING_STATUSES.map(s => <option key={s.value} value={s.value}>{s.value}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <div className="text-[12px] font-medium" style={{ color: '#86868B', marginBottom: 4 }}>Sales Status</div>
+                            <select value={row._salesStatus || ''} onChange={e => setCrmProp(row.id, 'salesStatus', e.target.value || null)} className="w-full h-[36px] rounded-lg px-2 text-[13px] outline-none bg-white border border-[#E5E5EA] text-[#1D1D1F]" onClick={e => e.stopPropagation()}>
+                              <option value="">—</option>
+                              {SALES_STATUSES.map(s => <option key={s.value} value={s.value}>{s.value}</option>)}
+                            </select>
                           </div>
                         </div>
-                      </>}
+                      )}
 
-                      {/* ── REVISION INPUT (after messages are generated) ── */}
+                      {/* ── 2-COLUMN BENTO LAYOUT ── */}
+                      <div className="grid grid-cols-1 lg:grid-cols-[1fr_1px_1fr]" style={{ gap: 0 }}>
+
+                        {/* ═ LEFT COLUMN ═ */}
+                        <div style={{ paddingRight: 24 }}>
+
+                          {/* ABOUT card */}
+                          <div className="rounded-lg" style={{ background: '#F8F9FB', border: '1px solid #EDEDF0', padding: '12px 16px', marginBottom: 12 }}>
+                            <div className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: '#86868B', marginBottom: 6 }}>About</div>
+                            <p className="text-[13px] leading-[1.6]" style={{ color: '#1D1D1F' }} dangerouslySetInnerHTML={{ __html: md(summaryBody) }} />
+                          </div>
+
+                          {/* WHY RELEVANT card */}
+                          {summaryAngle && (
+                            <div className="rounded-lg" style={{ background: '#F0F4FF', border: '1px solid #D6E2FF', borderLeft: '3px solid #007AFF', padding: '12px 16px', marginBottom: 12 }}>
+                              <div className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: '#5B7DB1', marginBottom: 6 }}>Why relevant for LUBU</div>
+                              <p className="text-[13px] leading-[1.6]" style={{ color: '#1D1D1F' }} dangerouslySetInnerHTML={{ __html: md(summaryAngle) }} />
+                            </div>
+                          )}
+
+                          {row._quality === 'partial' && <div className="px-3 py-2 rounded-lg text-[11px]" style={{ background: '#FFF8E1', color: '#F57F17', marginBottom: 10 }}>Limited results. Add more details.</div>}
+                          {row._quality === 'empty' && <div className="px-3 py-2 rounded-lg text-[11px]" style={{ background: '#FFEBEE', color: '#C62828', marginBottom: 10 }}>Not enough info found.</div>}
+
+                          {/* KEY POINTS */}
+                          {tps.length > 0 && (row.status === 'completed' || row.status === 'saved_for_later') && <div style={{ marginTop: 16 }}>
+                            <div className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: '#86868B', marginBottom: 8 }}>Key Points</div>
+                            {tps.map((tp, i) => (
+                              <label key={i} className="flex items-start gap-2 cursor-pointer" style={{ marginBottom: 5 }}>
+                                <input type="checkbox" checked={tp.checked} onChange={() => toggleTP(row.id, i)} className="mt-[3px] w-[14px] h-[14px] rounded-sm accent-[#007AFF] shrink-0" />
+                                <span className="text-[13px]" style={{ color: tp.checked ? '#1D1D1F' : '#AEAEB2', textDecoration: tp.checked ? 'none' : 'line-through' }}><span className="font-semibold">{tp.title}</span> — {tp.text} <span className="text-[9px]" style={{ color: '#AEAEB2' }}>({tp.source})</span></span>
+                              </label>))}
+                          </div>}
+
+                          {/* Custom points */}
+                          {(row.status === 'completed' || row.status === 'saved_for_later') && <>
+                            {(row._customPoints || []).map((cp, i) => (
+                              <label key={`cp-${i}`} className="flex items-start gap-2 cursor-pointer" style={{ marginBottom: 5 }}>
+                                <input type="checkbox" checked={cp.checked} onChange={() => toggleCustomPoint(row.id, i)} className="mt-[3px] w-[14px] h-[14px] rounded-sm accent-[#007AFF] shrink-0" />
+                                <span className="text-[13px] flex-1" style={{ color: cp.checked ? '#1D1D1F' : '#AEAEB2', textDecoration: cp.checked ? 'none' : 'line-through' }}><span className="font-semibold">Custom</span> — {cp.text} <span className="text-[9px]" style={{ color: '#AEAEB2' }}>(user)</span></span>
+                                <button onClick={(e) => { e.preventDefault(); removeCustomPoint(row.id, i); }} className="text-[10px] shrink-0 hover:underline" style={{ color: '#AEAEB2' }}>×</button>
+                              </label>
+                            ))}
+                            <AddCustomPointInput onAdd={(text) => addCustomPoint(row.id, text)} />
+                          </>}
+
+                          {/* Read-only talking points (saved/processed) */}
+                          {tps.length > 0 && (row.status === 'saved' || row.status === 'processed') && <div style={{ marginTop: 16 }}>
+                            <div className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: '#86868B', marginBottom: 8 }}>Key Points</div>
+                            {tps.map((tp, i) => (
+                              <div key={i} className="text-[13px]" style={{ marginBottom: 3 }}><span className="font-semibold">{tp.title}</span> — {tp.text}</div>))}
+                          </div>}
+                        </div>
+
+                        {/* ═ SEPARATOR ═ */}
+                        <div style={{ background: '#E5E5EA' }} />
+
+                        {/* ═ RIGHT COLUMN ═ */}
+                        <div style={{ paddingLeft: 24 }} className="space-y-4">
+
+                          {/* Message Config (pre-draft) */}
+                          {(row.status === 'completed' || row.status === 'saved_for_later') && (
+                            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #E5E5EA', background: '#fff' }}>
+                              <div className="px-4 py-3" style={{ borderBottom: '1px solid #F0F0F0' }}>
+                                <span className="text-[13px] font-semibold" style={{ color: '#1D1D1F' }}>Message Settings</span>
+                              </div>
+                              <div className="p-4">
+                                <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 10 }}>
+                                  <div className="flex items-center gap-1.5"><Switch checked={row._warmIntro || false} onCheckedChange={v => setConf(row.id, 'warmIntro', v)} className="scale-[0.55]" /><span className="text-[12px]" style={{ color: '#86868B' }}>Warm</span>{row._warmIntro && <input value={row._introducer || ''} onChange={e => setConf(row.id, 'introducer', e.target.value)} placeholder="by..." className="h-7 rounded px-2 text-[12px] bg-[#F5F5F7] border-0 outline-none" style={{ width: 100 }} />}</div>
+                                  {[{ k: 'Deck', f: 'attachDeck', u: settings?.deck_url }, { k: '1-Pager', f: 'attachPager', u: settings?.one_pager_url }].map(d => <button key={d.k} onClick={() => d.u && setConf(row.id, d.f, !row[`_${d.f}`])} className="h-7 px-2.5 rounded-md text-[12px] font-medium" style={{ background: row[`_${d.f}`] ? '#007AFF12' : '#F0F0F0', color: row[`_${d.f}`] ? '#007AFF' : '#AEAEB2', opacity: d.u ? 1 : 0.35 }}>{d.k}</button>)}
+                                </div>
+                                <div style={{ marginBottom: 12 }}>
+                                  <span className="text-[10px] font-medium" style={{ color: '#AEAEB2' }}>Additional guidance</span>
+                                  <textarea value={row._additionalInstructions || ''} onChange={e => setConf(row.id, 'additionalInstructions', e.target.value)} placeholder="e.g. write in Italian, keep it short, mention UCLA research..." rows={1} className="w-full mt-1 rounded-lg px-3 py-1.5 text-[12px] outline-none resize-none bg-[#F5F5F7] border border-transparent focus:border-[#007AFF] text-[#1D1D1F]" style={{ minHeight: 28 }} />
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  {row._quality !== 'empty' && <button onClick={() => processRow(row.id)} className="h-[36px] px-6 rounded-lg text-[13px] font-semibold text-white" style={{ background: '#007AFF' }}>Process & Generate</button>}
+                                  {row._quality !== 'empty' && <button onClick={() => saveForLater(row.id)} className="h-[36px] px-4 rounded-lg text-[13px] font-medium" style={{ border: '1px solid #E5E5EA', color: '#6E6E73' }}>Later</button>}
+                                  <button onClick={() => dismiss(row.id)} className="h-[36px] px-3 text-[13px] font-medium" style={{ color: '#AEAEB2', background: 'none', border: 'none' }}>Dismiss</button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* LinkedIn Card */}
+                          {(row._drafts || row._generating) && (
+                            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #E5E5EA', background: '#fff' }}>
+                              <div className="px-4 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid #F0F0F0' }}>
+                                <div className="flex items-center gap-3">
+                                  <span className="text-[13px] font-semibold" style={{ color: '#1D1D1F' }}>LinkedIn</span>
+                                  <div className="flex gap-1">
+                                    <button onClick={() => setLiTab(p => ({ ...p, [row.id]: 'draft' }))} className="text-[11px] font-medium px-2.5 py-0.5 rounded-md" style={activeTab === 'draft' ? { background: '#007AFF', color: '#fff' } : { background: '#F5F5F7', color: '#86868B' }}>Draft</button>
+                                    <button onClick={() => setLiTab(p => ({ ...p, [row.id]: 'stats' }))} className="text-[11px] font-medium px-2.5 py-0.5 rounded-md" style={activeTab === 'stats' ? { background: '#007AFF', color: '#fff' } : { background: '#F5F5F7', color: '#86868B' }}>Quick Stats</button>
+                                  </div>
+                                </div>
+                                {activeTab === 'draft' && <span className="text-[11px] tabular-nums" style={{ fontFamily: '"SF Mono", ui-monospace, monospace', color: row._generating ? '#86868B' : (row._drafts?.linkedin_message?.length || 0) > 300 ? '#FF3B30' : '#34C759' }}>{row._generating ? '...' : row._drafts ? `${row._drafts.linkedin_message.length}/300` : ''}</span>}
+                              </div>
+                              <div className="p-4">
+                                {activeTab === 'draft' && <>
+                                  {row._generating && (<div style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14 }}><MessageSpinner /></div>)}
+                                  {!row._generating && row._drafts && (<div><div className="relative whitespace-pre-wrap" style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14, fontSize: 13, lineHeight: 1.55, color: '#1D1D1F', maxHeight: 240, overflowY: 'auto' }}>{row._drafts.linkedin_message}<RegenBtn onClick={() => regenerateDrafts(row.id)} /></div><div className="flex items-center flex-wrap" style={{ marginTop: 8, gap: 8 }}>
+                                    <ActionBtn label="Copy" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(row._drafts!.linkedin_message); toast.success("Copied"); }} />
+                                    {r.linkedin_url && <ActionBtn label="Copy + Open LinkedIn" variant="primary" onClick={async () => { await navigator.clipboard.writeText(row._drafts!.linkedin_message); window.open(r.linkedin_url!, '_blank'); toast.success("Copied & opened"); setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _liSent: true } : rr)); fetch("/api/research-history", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, li_sent: 1 }) }); if (row.contact_id) fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.contact_id, linkedin_sent: true, linkedin_sent_at: new Date().toISOString(), status: 'reached_out' }) }); console.log('[Sent] LinkedIn marked sent'); }} />}
+                                    <MarkSentBtn contactId={row.contact_id} researchId={row.id} channel="linkedin" already={row._liSent} onSent={() => setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _liSent: true } : rr))} />
+                                  </div></div>)}
+                                </>}
+                                {activeTab === 'stats' && (
+                                  <div className="space-y-2" style={{ fontFamily: '"SF Mono", ui-monospace, monospace', fontSize: 12, color: '#6E6E73' }}>
+                                    {row._usage?.source_details?.linkedin?.provider && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Provider</span><span style={{ color: '#1D1D1F' }}>{row._usage.source_details.linkedin.provider}</span></div>}
+                                    {row._liProfile?.bio && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Bio length</span><span style={{ color: '#1D1D1F' }}>{row._liProfile.bio.length} chars</span></div>}
+                                    {row._liProfile?.experience && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Experience</span><span style={{ color: '#1D1D1F' }}>{row._liProfile.experience.length} entries</span></div>}
+                                    {row._liProfile?.education && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Education</span><span style={{ color: '#1D1D1F' }}>{row._liProfile.education.length} entries</span></div>}
+                                    {row._liProfile?.publications && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Publications</span><span style={{ color: '#1D1D1F' }}>{row._liProfile.publications.length}</span></div>}
+                                    {row._usage && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Research time</span><span style={{ color: '#1D1D1F' }}>{row._usage.total_time || '—'}s</span></div>}
+                                    {row._usage && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Cost</span><span style={{ color: '#1D1D1F' }}>${row._usage.estimated_cost?.toFixed(3) || '—'}</span></div>}
+                                    {r.confidence && <div className="flex justify-between"><span style={{ color: '#86868B' }}>Confidence</span><span style={{ color: r.confidence === 'high' ? '#2E7D32' : r.confidence === 'medium' ? '#F57F17' : '#8E8E93', fontWeight: 600 }}>{r.confidence.toUpperCase()}</span></div>}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Email Card */}
+                          {(row._drafts || row._generating) && (
+                            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #E5E5EA', background: '#fff' }}>
+                              <div className="px-4 py-3" style={{ borderBottom: '1px solid #F0F0F0' }}>
+                                <span className="text-[13px] font-semibold" style={{ color: '#1D1D1F' }}>Email</span>
+                              </div>
+                              <div className="p-4">
+                                {row._generating && (<div><SubjectSkeleton /><div style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14 }}><MessageSpinner /></div></div>)}
+                                {!row._generating && row._drafts && (<div><div className="text-[13px] font-semibold" style={{ background: '#F2F2F4', borderRadius: 6, padding: '8px 14px', marginBottom: 8 }}>{row._drafts.email_subject}</div><div className="relative whitespace-pre-wrap" style={{ background: '#F8F8FA', border: '1px solid #EEEEEE', borderRadius: 8, padding: 14, fontSize: 13, lineHeight: 1.55, color: '#1D1D1F', maxHeight: 240, overflowY: 'auto' }}>{row._drafts.email_body}<RegenBtn onClick={() => regenerateDrafts(row.id)} /></div><div className="flex items-center flex-wrap" style={{ marginTop: 8, gap: 8 }}>
+                                  <ActionBtn label="Copy" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(`Subject: ${row._drafts!.email_subject}\n\n${row._drafts!.email_body}`); toast.success("Copied"); }} />
+                                  {r.email_found ? (
+                                    <ActionBtn label="Create Gmail Draft" variant="primary" onClick={async () => {
+                                      try {
+                                        const resp = await fetch("/api/gmail-draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: r.email_found, subject: row._drafts!.email_subject, body: row._drafts!.email_body }) });
+                                        if (resp.ok) {
+                                          toast.success("Gmail draft created", { action: { label: "Open Gmail", onClick: () => window.open('https://mail.google.com/#drafts', '_blank') } });
+                                          setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _emSent: true } : rr));
+                                          fetch("/api/research-history", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, em_sent: 1 }) });
+                                          if (row.contact_id) fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.contact_id, email_sent: true, email_sent_at: new Date().toISOString(), status: 'reached_out' }) });
+                                          console.log('[Sent] Email marked sent');
+                                        } else {
+                                          const err = await resp.json().catch(() => ({}));
+                                          toast.error(err.error || "Failed to create draft");
+                                        }
+                                      } catch { toast.error("Gmail draft failed"); }
+                                    }} />
+                                  ) : (
+                                    <span className="text-[12px] italic" style={{ color: '#86868B' }}>No email found</span>
+                                  )}
+                                  <MarkSentBtn contactId={row.contact_id} researchId={row.id} channel="email" already={row._emSent} onSent={() => setRows(p => p.map(rr => rr.id === row.id ? { ...rr, _emSent: true } : rr))} />
+                                </div></div>)}
+                              </div>
+                            </div>
+                          )}
+
+                        </div>
+                      </div>
+
+                      {/* ── REVISION INPUT (full-width, after messages) ── */}
                       {row._drafts && !row._generating && <RevisionInput onRevise={(text) => reviseDrafts(row.id, text)} />}
 
-                      {/* ── RESEARCH LOG — confidence moved here ── */}
-                      {row._usage && (<details open={false} style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #F0F0F0' }}>
-                        <summary className="cursor-pointer flex items-center gap-3 text-[12px] font-medium" style={{ color: '#6E6E73' }}>
-                          <span>Research log</span>
-                          <span style={{ fontFamily: '"SF Mono", ui-monospace, monospace', fontSize: 11, color: '#86868B' }}>{row._usage.model} · {row._usage.input_tokens?.toLocaleString()}/{row._usage.output_tokens?.toLocaleString()} · ${row._usage.estimated_cost?.toFixed(3)}{row._usage.total_time ? ` · ${row._usage.total_time}s` : ''}</span>
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: r.confidence === 'high' ? '#E8F5E920' : r.confidence === 'medium' ? '#FFF8E140' : '#FFEBEE40', color: r.confidence === 'high' ? '#2E7D32' : r.confidence === 'medium' ? '#F57F17' : '#C62828' }}>{r.confidence}</span>
-                          <SrcBadges sd={row._usage.source_details} />
-                        </summary>
-                        <div className="mt-2">{(row._log || []).length > 0 && <LogBlock log={row._log || []} />}</div>
-                      </details>)}
+                      {/* ── BOTTOM META LINE ── */}
+                      {row._usage && (
+                        <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #F0F0F0' }}>
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap" style={{ fontFamily: '"SF Mono", ui-monospace, monospace', fontSize: 11, color: '#86868B' }}>
+                              {/* Confidence pill */}
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase" style={{ background: r.confidence === 'high' ? '#2E7D32' : r.confidence === 'medium' ? '#F5A623' : '#8E8E93', color: '#fff' }}>{(r.confidence || 'N/A').toUpperCase()}</span>
+                              {/* Category pill */}
+                              {(row.status === 'completed' || row.status === 'saved_for_later') ? (
+                                <Select value={cat} onValueChange={v => v && setConf(row.id, 'category', v)}><SelectTrigger className="h-5 rounded-full px-2 text-[10px] font-bold border-0 shrink-0 uppercase" style={{ background: (co?.color || '#8E8E93') + '14', color: co?.color || '#8E8E93', width: 'auto', minWidth: 0 }}><SelectValue /></SelectTrigger><SelectContent>{CATS.map(c => <SelectItem key={c.value} value={c.value}><span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full" style={{ background: c.color }} />{c.short}</span></SelectItem>)}</SelectContent></Select>
+                              ) : (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase" style={{ background: (co?.color || '#8E8E93') + '14', color: co?.color || '#8E8E93' }}>{co?.short || cat}</span>
+                              )}
+                              <span style={{ color: '#D1D1D6' }}>·</span>
+                              <span>{row._usage.model}</span>
+                              <span style={{ color: '#D1D1D6' }}>·</span>
+                              <span>{row._usage.input_tokens?.toLocaleString()}/{row._usage.output_tokens?.toLocaleString()} tok</span>
+                              <span style={{ color: '#D1D1D6' }}>·</span>
+                              <span>${row._usage.estimated_cost?.toFixed(3)}</span>
+                              {row._usage.total_time && <><span style={{ color: '#D1D1D6' }}>·</span><span>{row._usage.total_time}s</span></>}
+                            </div>
+                            <SrcBadges sd={row._usage?.source_details} />
+                          </div>
+
+                          {/* ── EXPANDABLE LOG ── */}
+                          {(row._log || []).length > 0 && (
+                            <details open={false} style={{ marginTop: 8 }}>
+                              <summary className="cursor-pointer text-[11px] font-medium flex items-center gap-1" style={{ color: '#86868B' }}>
+                                <svg className="w-3 h-3 transition-transform" style={{ transform: 'rotate(0deg)' }} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                                Full log ({(row._log || []).length} entries)
+                              </summary>
+                              <div className="mt-2"><LogBlock log={row._log || []} /></div>
+                            </details>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );})()}
 

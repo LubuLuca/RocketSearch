@@ -34,7 +34,13 @@ export async function scrapeLinkedInProfile(linkedinUrl: string): Promise<{
   const apiKey = process.env.BRIGHTDATA_API_KEY;
   if (!apiKey) return { success: false, profile: null, error: "BRIGHTDATA_API_KEY not set" };
 
+  // Clean URL: strip query params, hash fragments, normalize
   let url = linkedinUrl.trim();
+  const qm = url.indexOf('?'); if (qm !== -1) url = url.substring(0, qm);
+  const hh = url.indexOf('#'); if (hh !== -1) url = url.substring(0, hh);
+  url = url.replace(/\/+$/, '');
+  if (url.startsWith('http://')) url = url.replace('http://', 'https://');
+  url = url.replace('://m.linkedin.com', '://www.linkedin.com');
   if (!url.startsWith("http")) url = "https://" + url;
   if (!url.endsWith("/")) url += "/";
 

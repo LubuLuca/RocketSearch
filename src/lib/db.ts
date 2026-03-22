@@ -213,6 +213,15 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
   if (!sc.includes('email_signature')) db.exec("ALTER TABLE settings ADD COLUMN email_signature TEXT DEFAULT ''");
 }
 
+// Migration: CRM metadata columns on contacts
+{
+  const cc = (db.pragma("table_info(contacts)") as any[]).map((c: any) => c.name);
+  if (!cc.includes('professional_role')) db.exec("ALTER TABLE contacts ADD COLUMN professional_role TEXT");
+  if (!cc.includes('lubu_relationship')) db.exec("ALTER TABLE contacts ADD COLUMN lubu_relationship TEXT");
+  if (!cc.includes('fundraising_status')) db.exec("ALTER TABLE contacts ADD COLUMN fundraising_status TEXT");
+  if (!cc.includes('sales_status')) db.exec("ALTER TABLE contacts ADD COLUMN sales_status TEXT");
+}
+
 // Migrate old contact categories
 db.exec("UPDATE contacts SET category = 'investor_health' WHERE category = 'investor' OR category = 'investment'");
 db.exec("UPDATE contacts SET category = 'sales_pt' WHERE category = 'sales'");
@@ -226,6 +235,219 @@ if (!existingSettings) {
 // Fill empty blurb/template fields with defaults
 for (const [key, val] of Object.entries({ ...DEFAULT_BLURBS, ...DEFAULT_TEMPLATES })) {
   db.prepare(`UPDATE settings SET ${key} = @val WHERE id = 1 AND (${key} IS NULL OR ${key} = '')`).run({ val });
+}
+
+// ── Prompt Templates ─────────────────────────────────────
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS prompt_templates (
+    key TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    category TEXT NOT NULL,
+    value TEXT NOT NULL,
+    default_value TEXT NOT NULL,
+    description TEXT,
+    updated_at DATETIME DEFAULT (datetime('now'))
+  );
+`);
+
+function seedTemplate(key: string, label: string, category: string, defaultValue: string, description: string) {
+  db.prepare(`INSERT OR IGNORE INTO prompt_templates (key, label, category, value, default_value, description) VALUES (@key, @label, @category, @value, @default_value, @description)`)
+    .run({ key, label, category, value: defaultValue, default_value: defaultValue, description });
+}
+
+// Seed all prompt templates
+seedTemplate('tone_style', 'Tone & Style', 'global',
+  'Concise and direct. No hype. No exclamation marks. Warm but professional. Less is more. Never use em dashes.',
+  'General tone instructions applied to all outreach messages');
+seedTemplate('sender_context', 'Sender Context', 'global',
+  'You are writing on behalf of Luca Buratto, CEO and Co-Founder of LUBU Technologies (lubu.ai).',
+  'Who is the sender — used in all outreach prompts');
+seedTemplate('company_context', 'Company Context', 'global',
+  'LUBU Technologies is the Movement Intelligence platform for musculoskeletal health. Proprietary hardware and AI transform real-world movement data into clinical-grade biomechanical insights. Validated with MLS and Juventus, scaling into PT clinics. $125K ARR, zero sales team, patented platform.',
+  'Master company description used across all prompts');
+seedTemplate('ask_default', 'Default Ask', 'global',
+  '15-minute call',
+  'Default call-to-action appended to outreach');
+seedTemplate('linkedin_char_limit', 'LinkedIn Char Limit', 'global',
+  '300',
+  'Maximum characters for LinkedIn connection notes');
+seedTemplate('email_max_lines', 'Email Max Lines', 'global',
+  '8',
+  'Suggested maximum lines for email body');
+
+seedTemplate('research_discovery', 'Search Discovery', 'research',
+  `Research this person for business outreach by LUBU Technologies (AI-powered biomechanical assessment platform for PT clinics and sports organizations).
+
+{{linkedin_section}}
+
+Person: {{name}}
+{{company_line}}
+{{disambig_hint}}
+
+Search for:
+1. "{{name}}{{company_suffix}}"
+2. "{{name}} LinkedIn"
+3. "{{name}}" + domain keywords (biomechanics, orthopedics, health tech, investing, physical therapy)
+{{company_search_line}}
+
+Return JSON ONLY (no markdown fences):
+{
+  "findings": "Detailed text describing what you discovered from search results. Include specific facts, titles, affiliations, research areas, publications, news mentions. Be thorough.",
+  "urls_found": [
+    {"url": "https://...", "title": "Page title", "type": "university_profile|lab_page|publication|company_page|news|conference|portfolio|directory|other", "relevance": "high|medium|low"}
+  ],
+  "has_rich_data": true or false
+}
+
+has_rich_data = true ONLY if: current role is clearly identified AND at least 3 distinct facts about their work AND data goes beyond basic biography.`,
+  'Prompt sent to Gemini for Google search discovery phase');
+
+seedTemplate('research_synthesis_a', 'Synthesis: Identity', 'research',
+  `{{data_context}}
+Based on the data above, write a research profile for business outreach by LUBU Technologies (AI-powered biomechanical assessment platform for PT clinics and sports).
+
+Respond ONLY in JSON (no markdown fences):
+{
+  "person_name": "Full real name",
+  "current_role": "Most accurate current title",
+  "company": "Current organization",
+  "location": "City, Country",
+  "confidence": "high",
+  "about": "3-4 sentences describing who this person is professionally. Use **bold** sparingly: only bold their name once (first mention) and their company once. Do NOT bold the same word twice. Do NOT bold generic terms. Keep it factual and specific.",
+  "why_relevant": "Be honest. If there is a clear connection to biomechanics, movement analysis, PT, sports medicine, or health tech, explain it in 1-2 sentences. If the connection is weak or nonexistent, say so plainly (e.g. 'No direct overlap with LUBU's domain') and suggest one brief angle if any exists. Do NOT invent or stretch relevance."
+}`,
+  'Call A: extracts identity, about section, and why relevant');
+
+seedTemplate('research_synthesis_b', 'Synthesis: Points', 'research',
+  `Person: {{name}}
+Role: {{role}}
+Company: {{company}}
+
+Evidence:
+{{evidence_lines}}
+
+Generate 4-6 talking points for outreach by LUBU Technologies (biomechanical assessment platform for PT clinics and sports).
+
+Return ONLY this JSON (no markdown, no extra text):
+{"talking_points":[{"title":"Specific Title","text":"One sentence fact","source":"linkedin","type":"fact"},{"title":"LUBU Angle","text":"Connection to biomechanics/PT","source":"web","type":"angle"}]}
+
+First 3-4 = facts, last 1-2 = LUBU angles. Titles must be specific (e.g. "UCLA Ortho Lab"), never generic (e.g. "Bio").`,
+  'Call B: generates talking points from compact evidence');
+
+seedTemplate('draft_linkedin', 'LinkedIn Message', 'outreach',
+  `{{sender_context}}
+
+{{tone_style}}
+
+ABOUT LUBU:
+{{company_context}}
+
+{{category_blurb}}
+
+TEMPLATE INSTRUCTIONS:
+{{writing_instructions}}
+
+ABOUT THE RECIPIENT:
+Name: {{name}}
+Role: {{role}} at {{company}}
+{{email_line}}
+
+RESEARCH SUMMARY:
+{{about}}
+
+{{why_relevant_section}}
+
+{{talking_points_section}}
+
+{{warm_intro_section}}
+
+GENERATE a LinkedIn connection note.
+- MAXIMUM {{linkedin_char_limit}} characters (hard LinkedIn limit)
+- Personal, reference something specific
+- No exclamation marks, no em dashes
+- Close with: {{ask_default}}
+
+Respond ONLY in JSON (no markdown fences):
+{"linkedin_message": "..."}`,
+  'Template for LinkedIn message generation');
+
+seedTemplate('draft_email', 'Email Draft', 'outreach',
+  `{{sender_context}}
+
+{{tone_style}}
+
+ABOUT LUBU:
+{{company_context}}
+
+{{category_blurb}}
+
+TEMPLATE INSTRUCTIONS:
+{{writing_instructions}}
+
+ABOUT THE RECIPIENT:
+Name: {{name}}
+Role: {{role}} at {{company}}
+{{email_line}}
+
+RESEARCH SUMMARY:
+{{about}}
+
+{{why_relevant_section}}
+
+{{talking_points_section}}
+
+{{warm_intro_section}}
+{{deck_section}}
+{{pager_section}}
+
+GENERATE an email.
+- Subject: short, specific
+- Body: concise, direct, no hype, no exclamation marks, no em dashes
+- Keep under {{email_max_lines}} lines
+- Sign off: "Warm regards,\\nLuca"
+- Close with: {{ask_default}}
+
+Respond ONLY in JSON (no markdown fences):
+{"email_subject": "...", "email_body": "..."}`,
+  'Template for email draft generation');
+
+// Seed category blurbs and instructions into prompt_templates
+for (const cat of CATEGORIES) {
+  const blurbKey = `blurb_${cat}`;
+  const instrKey = `instructions_${cat}`;
+  const catLabel = cat.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  seedTemplate(blurbKey, `${catLabel}: Blurb`, 'categories', DEFAULT_BLURBS[blurbKey] || '', `Company blurb for ${catLabel} outreach`);
+  seedTemplate(instrKey, `${catLabel}: Instructions`, 'categories', DEFAULT_TEMPLATES[`template_instructions_${cat}`] || '', `Writing instructions for ${catLabel} outreach`);
+}
+
+export function getPromptTemplate(key: string): string {
+  const row = db.prepare('SELECT value FROM prompt_templates WHERE key = ?').get(key) as any;
+  return row?.value || '';
+}
+
+export function getAllPromptTemplates(): any[] {
+  return db.prepare('SELECT * FROM prompt_templates ORDER BY category, key').all();
+}
+
+export function updatePromptTemplate(key: string, value: string): void {
+  db.prepare("UPDATE prompt_templates SET value = @value, updated_at = datetime('now') WHERE key = @key").run({ key, value });
+}
+
+export function resetPromptTemplate(key: string): void {
+  db.prepare("UPDATE prompt_templates SET value = default_value, updated_at = datetime('now') WHERE key = @key").run({ key });
+}
+
+export function renderTemplate(template: string, vars: Record<string, string>): string {
+  let result = template;
+  for (const [key, val] of Object.entries(vars)) {
+    result = result.replaceAll(`{{${key}}}`, val || '');
+  }
+  // Clean up any remaining unreplaced variables
+  result = result.replace(/\{\{[a-z_]+\}\}/g, '');
+  // Clean up empty lines from removed optional sections
+  result = result.replace(/\n{3,}/g, '\n\n');
+  return result.trim();
 }
 
 // ---- Helper functions ----
@@ -255,6 +477,10 @@ export function getSettings(): Settings {
     if ((key.startsWith('blurb_') || key.startsWith('template_instructions_')) && typeof val === 'string') {
       result[key] = val || (DEFAULT_BLURBS[key] || DEFAULT_TEMPLATES[key] || '');
     }
+  }
+  // Copy email_signature
+  if (typeof row.email_signature === 'string') {
+    result.email_signature = row.email_signature;
   }
   return result as Settings;
 }
@@ -303,6 +529,7 @@ export function createContact(data: Partial<Contact>): Contact {
     'linkedin_sent', 'linkedin_sent_at', 'email_sent', 'email_sent_at',
     'follow_up_due', 'research_summary', 'linkedin_message', 'email_subject',
     'email_body', 'doc_attached', 'hubspot_id', 'notes',
+    'professional_role', 'lubu_relationship', 'fundraising_status', 'sales_status',
   ];
 
   const presentFields = fields.filter(f => (data as Record<string, unknown>)[f] !== undefined);

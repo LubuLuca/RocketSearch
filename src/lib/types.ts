@@ -41,6 +41,10 @@ export interface Contact {
   doc_attached: DocAttachment;
   hubspot_id: string | null;
   notes: string | null;
+  professional_role: string | null;
+  lubu_relationship: string | null;
+  fundraising_status: string | null;
+  sales_status: string | null;
   created_at: string;
   updated_at: string;
 }

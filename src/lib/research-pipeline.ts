@@ -7,6 +7,7 @@
  */
 
 import type { LinkedInProfile } from './linkedin-provider';
+import { getPromptTemplate, renderTemplate } from './db';
 
 // ── Types ────────────────────────────────────────────────
 
@@ -44,6 +45,32 @@ export interface SynthesisInput {
   hasUnansweredOutreach?: boolean;
 }
 
+// ── URL Cleaning ─────────────────────────────────────────
+
+export function cleanLinkedInUrl(url: string): string {
+  if (!url) return url;
+  let cleaned = url.trim();
+
+  // Strip query parameters
+  const questionMark = cleaned.indexOf('?');
+  if (questionMark !== -1) cleaned = cleaned.substring(0, questionMark);
+
+  // Strip hash fragments
+  const hash = cleaned.indexOf('#');
+  if (hash !== -1) cleaned = cleaned.substring(0, hash);
+
+  // Remove trailing slashes
+  cleaned = cleaned.replace(/\/+$/, '');
+
+  // Ensure https
+  if (cleaned.startsWith('http://')) cleaned = cleaned.replace('http://', 'https://');
+
+  // Handle mobile URLs
+  cleaned = cleaned.replace('://m.linkedin.com', '://www.linkedin.com');
+
+  return cleaned;
+}
+
 // ── Constants ────────────────────────────────────────────
 
 const SKIP_DOMAINS = new Set([
@@ -73,53 +100,53 @@ export function buildDiscoveryPrompt(
   linkedinProfile?: LinkedInProfile | null,
   disambigHint?: string,
 ): string {
-  const lines: string[] = [];
-
-  lines.push('Research this person for business outreach by LUBU Technologies (AI-powered biomechanical assessment platform for PT clinics and sports organizations).');
-  lines.push('');
-
-  if (linkedinProfile) {
-    lines.push('LINKEDIN PROFILE (already scraped):');
-    lines.push(`Name: ${linkedinProfile.name}`);
-    if (linkedinProfile.current_title) lines.push(`Title: ${linkedinProfile.current_title}`);
-    if (linkedinProfile.current_company) lines.push(`Company: ${linkedinProfile.current_company}`);
-    if (linkedinProfile.location) lines.push(`Location: ${linkedinProfile.location}`);
-    if (linkedinProfile.about) lines.push(`About: ${linkedinProfile.about.substring(0, 500)}`);
-    if (linkedinProfile.education_summary) lines.push(`Education: ${linkedinProfile.education_summary}`);
-    if (linkedinProfile.experience?.length) {
-      lines.push(`Experience: ${linkedinProfile.experience.slice(0, 4).map(e => `${e.title} at ${e.company}`).join('; ')}`);
-    }
-    if (linkedinProfile.organizations?.length) {
-      lines.push(`Organizations: ${linkedinProfile.organizations.map(o => o.name).join(', ')}`);
-    }
-    lines.push('');
+  const template = getPromptTemplate('research_discovery');
+  if (!template) {
+    // Hardcoded fallback (should never happen if DB is seeded)
+    return _buildDiscoveryPromptFallback(personName, company, linkedinProfile, disambigHint);
   }
 
+  // Build LinkedIn section
+  let linkedinSection = '';
+  if (linkedinProfile) {
+    const parts: string[] = ['LINKEDIN PROFILE (already scraped):'];
+    parts.push(`Name: ${linkedinProfile.name}`);
+    if (linkedinProfile.current_title) parts.push(`Title: ${linkedinProfile.current_title}`);
+    if (linkedinProfile.current_company) parts.push(`Company: ${linkedinProfile.current_company}`);
+    if (linkedinProfile.location) parts.push(`Location: ${linkedinProfile.location}`);
+    if (linkedinProfile.about) parts.push(`About: ${linkedinProfile.about.substring(0, 500)}`);
+    if (linkedinProfile.education_summary) parts.push(`Education: ${linkedinProfile.education_summary}`);
+    if (linkedinProfile.experience?.length) {
+      parts.push(`Experience: ${linkedinProfile.experience.slice(0, 4).map(e => `${e.title} at ${e.company}`).join('; ')}`);
+    }
+    if (linkedinProfile.organizations?.length) {
+      parts.push(`Organizations: ${linkedinProfile.organizations.map(o => o.name).join(', ')}`);
+    }
+    linkedinSection = parts.join('\n');
+  }
+
+  return renderTemplate(template, {
+    name: personName,
+    company: company || '',
+    linkedin_section: linkedinSection,
+    company_line: company ? `Company: ${company}` : '',
+    company_suffix: company ? ' ' + company : '',
+    disambig_hint: disambigHint || '',
+    company_search_line: linkedinProfile?.current_company ? `4. "${personName} ${linkedinProfile.current_company}" publications OR research OR news` : '',
+  });
+}
+
+// Fallback if template is missing
+function _buildDiscoveryPromptFallback(personName: string, company?: string, linkedinProfile?: LinkedInProfile | null, disambigHint?: string): string {
+  const lines: string[] = [];
+  lines.push('Research this person for business outreach by LUBU Technologies (AI-powered biomechanical assessment platform for PT clinics and sports organizations).');
+  lines.push('');
   lines.push(`Person: ${personName}`);
   if (company) lines.push(`Company: ${company}`);
   if (disambigHint) lines.push(disambigHint);
   lines.push('');
-
-  lines.push('Search for:');
-  lines.push(`1. "${personName}${company ? ' ' + company : ''}"`);
-  lines.push(`2. "${personName} LinkedIn"`);
-  lines.push(`3. "${personName}" + domain keywords (biomechanics, orthopedics, health tech, investing, physical therapy)`);
-  if (linkedinProfile?.current_company) {
-    lines.push(`4. "${personName} ${linkedinProfile.current_company}" publications OR research OR news`);
-  }
-  lines.push('');
-
   lines.push('Return JSON ONLY (no markdown fences):');
-  lines.push('{');
-  lines.push('  "findings": "Detailed text describing what you discovered from search results. Include specific facts, titles, affiliations, research areas, publications, news mentions. Be thorough.",');
-  lines.push('  "urls_found": [');
-  lines.push('    {"url": "https://...", "title": "Page title", "type": "university_profile|lab_page|publication|company_page|news|conference|portfolio|directory|other", "relevance": "high|medium|low"}');
-  lines.push('  ],');
-  lines.push('  "has_rich_data": true or false');
-  lines.push('}');
-  lines.push('');
-  lines.push('has_rich_data = true ONLY if: current role is clearly identified AND at least 3 distinct facts about their work AND data goes beyond basic biography.');
-
+  lines.push('{"findings": "...", "urls_found": [...], "has_rich_data": true/false}');
   return lines.join('\n');
 }
 
@@ -385,20 +412,13 @@ function buildDataContext(input: SynthesisInput): string {
 
 /** Call A prompt: identity + summary */
 export function buildCallAPrompt(input: SynthesisInput): string {
+  const template = getPromptTemplate('research_synthesis_a');
   const data = buildDataContext(input);
-  return `${data}
-Based on the data above, write a research profile for business outreach by LUBU Technologies (AI-powered biomechanical assessment platform for PT clinics and sports).
-
-Respond ONLY in JSON (no markdown fences):
-{
-  "person_name": "Full real name",
-  "current_role": "Most accurate current title",
-  "company": "Current organization",
-  "location": "City, Country",
-  "confidence": "high",
-  "about": "3-4 sentences describing who this person is professionally. Use **bold** for their name, company, and key domain terms (orthopaedics, biomechanics, wearable devices, etc). Be specific about their work, not generic.",
-  "why_relevant": "2-3 sentences explaining why this person matters to LUBU Technologies. Connect their expertise to biomechanical sensing, movement analysis, PT clinics, or sports medicine. End with a concrete outreach angle."
-}`;
+  if (template) {
+    return renderTemplate(template, { data_context: data });
+  }
+  // Fallback
+  return `${data}\nBased on the data above, write a research profile for business outreach by LUBU Technologies.\n\nRespond ONLY in JSON (no markdown fences):\n{"person_name":"...","current_role":"...","company":"...","location":"...","confidence":"high","about":"...","why_relevant":"..."}`;
 }
 
 /** Build compact evidence lines for Call B */
@@ -451,19 +471,17 @@ export function buildCallBPrompt(input: SynthesisInput): string {
   const role = input.linkedinProfile?.role_display || input.position || '';
   const company = input.linkedinProfile?.current_company || input.company || '';
 
-  return `Person: ${name}
-Role: ${role}
-Company: ${company}
-
-Evidence:
-${evidence.map((e, i) => `${i + 1}. ${e}`).join('\n')}
-
-Generate 4-6 talking points for outreach by LUBU Technologies (biomechanical assessment platform for PT clinics and sports).
-
-Return ONLY this JSON (no markdown, no extra text):
-{"talking_points":[{"title":"Specific Title","text":"One sentence fact","source":"linkedin","type":"fact"},{"title":"LUBU Angle","text":"Connection to biomechanics/PT","source":"web","type":"angle"}]}
-
-First 3-4 = facts, last 1-2 = LUBU angles. Titles must be specific (e.g. "UCLA Ortho Lab"), never generic (e.g. "Bio").`;
+  const template = getPromptTemplate('research_synthesis_b');
+  if (template) {
+    return renderTemplate(template, {
+      name,
+      role,
+      company,
+      evidence_lines: evidence.map((e, i) => `${i + 1}. ${e}`).join('\n'),
+    });
+  }
+  // Fallback
+  return `Person: ${name}\nRole: ${role}\nCompany: ${company}\n\nEvidence:\n${evidence.map((e, i) => `${i + 1}. ${e}`).join('\n')}\n\nGenerate 4-6 talking points for outreach by LUBU Technologies.\nReturn ONLY JSON: {"talking_points":[...]}`;
 }
 
 /** Build a minimal retry prompt for Call B */

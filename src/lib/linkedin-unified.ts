@@ -9,7 +9,7 @@ import { scrapeLinkedInProfileApify, isStrongProfile } from './linkedin-provider
 export interface UnifiedScrapeResult {
   success: boolean;
   profile: LinkedInProfile | null;
-  provider: 'apify' | 'brightdata' | 'none';
+  provider: 'apify' | 'brightdata' | 'google_fallback' | 'none';
   error?: string;
 }
 

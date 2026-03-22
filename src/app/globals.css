@@ -162,6 +162,28 @@ button, a, input, textarea, select, [role="button"] {
   transition: all 200ms ease-out;
 }
 
+/* Rich text signature editor: reset Tailwind base styles so pasted HTML renders correctly */
+.sig-editor * {
+  border-style: none;
+  border-width: 0;
+  outline: none;
+}
+.sig-editor table {
+  border-collapse: collapse;
+}
+.sig-editor td, .sig-editor th {
+  padding: 0;
+  vertical-align: top;
+}
+.sig-editor img {
+  max-width: 100%;
+  height: auto;
+}
+.sig-editor a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
 /* Toast positioning override */
 [data-sonner-toaster] {
   --offset: 24px !important;

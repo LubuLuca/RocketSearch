@@ -9,6 +9,7 @@ import { scrapeLinkedInUnified } from '@/lib/linkedin-unified';
 import { getSettings, updateResearchEntry } from '@/lib/db';
 import { getProvider, getModelName, calculateCost } from '@/lib/pricing';
 import {
+  cleanLinkedInUrl,
   buildDiscoveryPrompt, parseDiscoveryResult, needsPageFetch,
   rankAndFilterUrls, fetchPages,
   buildCallAPrompt, buildCallBPrompt, buildCallBRetryPrompt, parseSimpleJSON,
@@ -18,7 +19,9 @@ import {
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { name, email, linkedin_url, position, company, additional_context, gmailAccessToken, searchInternal = false, searchExternal = true } = body;
+  const { name, email, position, additional_context, gmailAccessToken, searchInternal = false, searchExternal = true } = body;
+  let company = body.company;
+  const linkedin_url = body.linkedin_url ? cleanLinkedInUrl(body.linkedin_url) : undefined;
 
   if (!name && !email && !linkedin_url) return new Response(JSON.stringify({ error: 'Name, email, or LinkedIn URL is required' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
 
@@ -109,7 +112,8 @@ export async function POST(request: NextRequest) {
 
         if (searchExternal && linkedin_url) {
           linkedinResult.searched = true;
-          send({ type: 'progress', step: 'searching_linkedin', message: 'LinkedIn: Scraping profile...', elapsed: elapsed() });
+          const liUsername = linkedin_url.split('/in/')[1]?.replace(/\/$/, '') || linkedin_url;
+          send({ type: 'progress', step: 'searching_linkedin', message: `LinkedIn: Scraping ${liUsername}...`, elapsed: elapsed() });
           try {
             const scrape = await scrapeLinkedInUnified(linkedin_url);
             if (scrape.success && scrape.profile?.name) {
@@ -147,6 +151,54 @@ export async function POST(request: NextRequest) {
         } else {
           linkedinResult.details = 'Skipped (External off)';
           send({ type: 'progress', step: 'linkedin_done', message: 'LinkedIn: Skipped (External off)', elapsed: elapsed() });
+        }
+
+        // 3b. Google fallback when LinkedIn scraping fails
+        if (!linkedinProfile && linkedin_url && searchExternal) {
+          const username = linkedin_url.split('/in/')[1]?.replace(/\/$/, '') || '';
+          if (username) {
+            send({ type: 'progress', step: 'linkedin_google_fallback', message: 'LinkedIn: Providers failed. Searching Google for profile...', elapsed: elapsed() });
+            try {
+              const { GoogleGenAI } = require('@google/genai');
+              const gKey = process.env.GEMINI_API_KEY;
+              if (gKey) {
+                const gClient = new GoogleGenAI({ apiKey: gKey });
+                const identityPrompt = `Search Google for this LinkedIn profile: ${linkedin_url}\nAlso search for: "${username} linkedin"\n\nFrom the search results, extract:\n- Full name\n- Current job title\n- Current company\n- Location (if available)\n- Any other professional details visible in search snippets\n\nRespond ONLY in JSON (no markdown fences):\n{"name": "Full name or null", "title": "Current title or null", "company": "Current company or null", "location": "Location or null", "snippet": "Any additional professional context found in search results"}`;
+                const gResp = await gClient.models.generateContent({ model: 'gemini-2.5-flash', contents: identityPrompt, config: { tools: [{ googleSearch: {} }], maxOutputTokens: 512 } });
+                const parsed = parseSimpleJSON(gResp.text || '', 'LinkedIn-Google-Fallback');
+                if (parsed?.name) {
+                  linkedinProfile = {
+                    name: parsed.name,
+                    first_name: parsed.name.split(' ')[0],
+                    last_name: parsed.name.split(' ').slice(1).join(' '),
+                    headline: parsed.title ? `${parsed.title}${parsed.company ? ' at ' + parsed.company : ''}` : null,
+                    current_company: parsed.company || null,
+                    current_company_url: null,
+                    current_title: parsed.title || null,
+                    role_display: parsed.title ? `${parsed.title}${parsed.company ? ' at ' + parsed.company : ''}` : parsed.company || null,
+                    location: parsed.location || null,
+                    about: parsed.snippet || null,
+                    experience: [], education: [], education_summary: null,
+                    skills: [], languages: [], organizations: [],
+                    profile_url: linkedin_url,
+                    avatar_url: null, followers: null, connections: null, people_also_viewed: [],
+                    raw: { source: 'google_fallback', ...parsed },
+                  };
+                  linkedinResult.found = true;
+                  linkedinProvider = 'google_fallback';
+                  researchName = parsed.name;
+                  if (!company && parsed.company) company = parsed.company;
+                  linkedinResult.details = `${parsed.name} — ${parsed.company || 'no company'} [google fallback]`;
+                  send({ type: 'progress', step: 'linkedin_done', message: `LinkedIn: Recovered via Google — ${parsed.name}${parsed.company ? ', ' + parsed.company : ''}`, elapsed: elapsed() });
+                } else {
+                  send({ type: 'progress', step: 'linkedin_done', message: 'LinkedIn: Google fallback also found nothing', elapsed: elapsed() });
+                }
+              }
+            } catch (error: any) {
+              console.error('[LinkedIn Google Fallback] Error:', error);
+              send({ type: 'progress', step: 'linkedin_done', message: 'LinkedIn: Google fallback failed', elapsed: elapsed() });
+            }
+          }
         }
 
         // ════════════════════════════════════════════════════
